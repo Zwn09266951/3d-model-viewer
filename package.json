@@ -1,0 +1,32 @@
+{
+  "name": "vue3-threejs-glb-viewer",
+  "version": "1.0.0",
+  "description": "Vue3 + Three.js + Element Plus GLB模型展示器",
+  "main": "index.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@element-plus/icons-vue": "^2.1.0",
+    "cors": "^2.8.5",
+    "element-plus": "^2.3.8",
+    "express": "^5.1.0",
+    "three": "^0.154.0",
+    "vue": "^3.3.4"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^4.2.3",
+    "vite": "^4.4.0"
+  },
+  "keywords": [
+    "vue3",
+    "threejs",
+    "element-plus",
+    "glb",
+    "3d"
+  ],
+  "author": "",
+  "license": "MIT"
+}
