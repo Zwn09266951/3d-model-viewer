@@ -551,45 +551,82 @@ const initThreeJS = () => {
     scene.background = new THREE.Color(0x87CEEB)
   })
   
-  // 创建相机
+  // 创建相机 - 优化参数以支持大模型
   camera = new THREE.PerspectiveCamera(
-    75,
-    canvasRef.value.clientWidth / canvasRef.value.clientHeight,
-    0.1,
-    1000
+    50, // 减小FOV以获得更好的透视效果
+    canvasRef.value.clientWidth / canvasRef.value.clientHeight, 
+    0.0001, // 极小的近平面
+    1000000 // 极大的远平面以支持大模型
   )
-  camera.position.set(5, 5, 5)
+  camera.position.set(10, 10, 10)
   
-  // 创建渲染器
+  // 创建渲染器 - 优化设置
   renderer = new THREE.WebGLRenderer({ 
     canvas: canvasRef.value,
-    antialias: true
+    antialias: true,
+    alpha: true,
+    logarithmicDepthBuffer: true // 启用对数深度缓冲以处理大范围场景
   })
   renderer.setSize(canvasRef.value.clientWidth, canvasRef.value.clientHeight)
-  renderer.setPixelRatio(window.devicePixelRatio)
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)) // 限制像素比以提高性能
   
+  // 启用阴影
+  renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
   
-  // 创建控制器
+  // 设置渲染器参数以确保模型可见
+  renderer.outputColorSpace = THREE.SRGBColorSpace
+  renderer.toneMapping = THREE.ACESFilmicToneMapping
+  renderer.toneMappingExposure = 1.0
+  
+  // 启用物理正确的光照
+  renderer.physicallyCorrectLights = true
+  
+  console.log('Enhanced renderer settings:', {
+    shadowMapEnabled: renderer.shadowMap.enabled,
+    outputColorSpace: renderer.outputColorSpace,
+    toneMapping: renderer.toneMapping,
+    toneMappingExposure: renderer.toneMappingExposure,
+    logarithmicDepthBuffer: renderer.capabilities.logarithmicDepthBuffer,
+    physicallyCorrectLights: renderer.physicallyCorrectLights
+  })
+  
+  // 创建控制器 - 优化设置
   controls = new OrbitControls(camera, renderer.domElement)
   controls.enableDamping = true
   controls.dampingFactor = 0.05
+  controls.screenSpacePanning = false
+  controls.minDistance = 0.1
+  controls.maxDistance = 100000 // 支持大范围缩放
+  controls.maxPolarAngle = Math.PI
   
   // 设置视角限制
   updateCameraLimits()
   
-  // 创建光源
-  ambientLight = new THREE.AmbientLight(0x404040, ambientIntensity.value)
+  // 创建增强光源系统
+  // 环境光 - 提供基础照明
+  ambientLight = new THREE.AmbientLight(0x404040, 0.4)
   scene.add(ambientLight)
   
-  directionalLight = new THREE.DirectionalLight(0xffffff, directionalIntensity.value)
-  directionalLight.position.set(10, 10, 5)
+  // 主方向光 - 模拟太阳光
+  directionalLight = new THREE.DirectionalLight(0xffffff, 0.8)
+  directionalLight.position.set(50, 50, 25)
   directionalLight.castShadow = true
-  directionalLight.shadow.mapSize.width = 2048
-  directionalLight.shadow.mapSize.height = 2048
+  directionalLight.shadow.mapSize.width = 4096
+  directionalLight.shadow.mapSize.height = 4096
+  directionalLight.shadow.camera.near = 0.1
+  directionalLight.shadow.camera.far = 1000
+  directionalLight.shadow.camera.left = -100
+  directionalLight.shadow.camera.right = 100
+  directionalLight.shadow.camera.top = 100
+  directionalLight.shadow.camera.bottom = -100
   scene.add(directionalLight)
   
-  // 网格辅助线已移除
+  // 添加辅助光源以确保模型可见
+  const hemisphereLight = new THREE.HemisphereLight(0x87CEEB, 0x362d1d, 0.3)
+  scene.add(hemisphereLight)
+  
+  console.log('Enhanced lighting system initialized')
   
   // 开始渲染循环
   animate()
@@ -655,38 +692,148 @@ const loadGLBFromArrayBuffer = (arrayBuffer, fileName) => {
     
     currentModel = gltf.scene
     
-    // 计算模型边界框并调整大小
-    const box = new THREE.Box3().setFromObject(currentModel)
-    const size = box.getSize(new THREE.Vector3())
-    const maxDim = Math.max(size.x, size.y, size.z)
-    const scale = 3 / maxDim
+    // 计算原始边界框
+    const originalBox = new THREE.Box3().setFromObject(currentModel)
+    const originalSize = originalBox.getSize(new THREE.Vector3())
+    const originalCenter = originalBox.getCenter(new THREE.Vector3())
+    
+    console.log('Original model size:', originalSize)
+    console.log('Original model center:', originalCenter)
+    
+    // 根据模型大小分类处理
+    const maxDim = Math.max(originalSize.x, originalSize.y, originalSize.z)
+    let scale = 1
+    
+    if (maxDim > 1000000) {
+      // 超大模型 (>1M units)
+      scale = 10 / maxDim
+      console.log('Ultra large model detected, scale:', scale)
+    } else if (maxDim > 10000) {
+      // 大模型 (>10K units)
+      scale = 50 / maxDim
+      console.log('Large model detected, scale:', scale)
+    } else if (maxDim > 100) {
+      // 中等模型 (>100 units)
+      scale = 10 / maxDim
+      console.log('Medium model detected, scale:', scale)
+    } else if (maxDim < 0.01) {
+      // 微小模型 (<0.01 units)
+      scale = 1 / maxDim
+      console.log('Micro model detected, scale:', scale)
+    } else {
+      // 标准模型
+      scale = 5 / maxDim
+      console.log('Standard model detected, scale:', scale)
+    }
+    
+    // 应用缩放
     currentModel.scale.setScalar(scale)
     
-    // 居中模型
-    const center = box.getCenter(new THREE.Vector3())
-    currentModel.position.sub(center.multiplyScalar(scale))
+    // 重新计算缩放后的边界框
+    const scaledBox = new THREE.Box3().setFromObject(currentModel)
+    const scaledCenter = scaledBox.getCenter(new THREE.Vector3())
     
-    // 启用阴影
+    // 将模型移动到原点
+    currentModel.position.sub(scaledCenter)
+    
+    console.log('Final model scale:', scale)
+    console.log('Final model position:', currentModel.position)
+    
+    // 启用阴影并优化材质
     currentModel.traverse((child) => {
       if (child.isMesh) {
         child.castShadow = true
         child.receiveShadow = true
+        
+        // 优化材质设置
+        if (child.material) {
+          // 确保材质可见
+          child.material.visible = true
+          
+          // 处理透明度
+          if (child.material.opacity === 0) {
+            child.material.opacity = 1
+          }
+          if (child.material.transparent && child.material.opacity < 0.1) {
+            child.material.opacity = 1
+          }
+          
+          // 强制双面渲染
+          child.material.side = THREE.DoubleSide
+          
+          // 禁用视锥体剔除（对于极小或极大的模型）
+          child.frustumCulled = false
+          
+          child.material.needsUpdate = true
+          
+          console.log('Material optimized:', {
+            type: child.material.type,
+            opacity: child.material.opacity,
+            visible: child.material.visible,
+            side: child.material.side,
+            frustumCulled: child.frustumCulled
+          })
+        }
+        
+        // 确保几何体信息
+        if (child.geometry) {
+          console.log('Geometry info:', {
+            type: child.geometry.type,
+            vertices: child.geometry.attributes.position?.count,
+            boundingBox: child.geometry.boundingBox
+          })
+        }
+        
+        // 确保mesh可见
+        child.visible = true
+        child.frustumCulled = false
       }
     })
     
     scene.add(currentModel)
     
+    // 添加调试线框（仅对第一个有几何体的子对象）
+    let wireframeAdded = false
+    currentModel.traverse((child) => {
+      if (child.isMesh && child.geometry && !wireframeAdded) {
+        const wireframe = new THREE.WireframeGeometry(child.geometry)
+        const line = new THREE.LineSegments(wireframe, new THREE.LineBasicMaterial({
+          color: 0xff0000,
+          opacity: 0.5,
+          transparent: true,
+          depthTest: false
+        }))
+        
+        // 复制变换
+        line.position.copy(child.worldToLocal(child.localToWorld(new THREE.Vector3())))
+        line.scale.copy(currentModel.scale)
+        line.position.copy(currentModel.position)
+        
+        scene.add(line)
+        wireframeAdded = true
+        
+        console.log('Debug wireframe added at position:', line.position)
+      }
+    })
+    
+    fitCameraToModel()
+    
+    // 添加调试日志
+    console.log('Loaded model:', fileName)
+    console.log('Model successfully added to scene')
+    console.log('Scene children count:', scene.children.length)
+    
     loading.value = false
     modelLoaded.value = true
     
     // 清除之前的选中状态
-      selectedNode.value = null
-      clearHighlight()
-      
-      // 清除之前的标记点
-      clearAllMarkers(false)
-      
-      ElMessage.success(`模型 ${fileName} 加载成功！`)
+    selectedNode.value = null
+    clearHighlight()
+    
+    // 清除之前的标记点
+    clearAllMarkers(false)
+    
+    ElMessage.success(`模型 ${fileName} 加载成功！`)
   }, (error) => {
     loading.value = false
     ElMessage.error('模型加载失败：' + error.message)
@@ -833,6 +980,97 @@ const updateCameraLimits = () => {
   }
 }
 
+// 适配相机到模型 - 增强版本支持大模型
+function fitCameraToModel() {
+  console.log('Fitting camera to model with enhanced algorithm');
+  if (!currentModel) return
+  
+  // 计算模型的边界框
+  const box = new THREE.Box3().setFromObject(currentModel)
+  console.log('Model bounding box min:', box.min, 'max:', box.max);
+  
+  const sizeVec = box.getSize(new THREE.Vector3());
+  const size = sizeVec.length();
+  console.log('Model size vector:', sizeVec, 'total length:', size);
+  
+  const center = box.getCenter(new THREE.Vector3());
+  console.log('Model center:', center);
+  
+  // 使用模型的实际位置作为目标
+  const modelCenter = new THREE.Vector3();
+  modelCenter.copy(center);
+  console.log('Model center used for camera:', modelCenter);
+  
+  // 智能距离计算 - 适应不同大小的模型
+  let distance;
+  const maxDimension = Math.max(sizeVec.x, sizeVec.y, sizeVec.z);
+  
+  if (maxDimension < 0.1) {
+    // 极小模型
+    distance = 1;
+    console.log('Detected micro model, using close distance:', distance);
+  } else if (maxDimension < 10) {
+    // 小模型
+    distance = maxDimension * 2.5;
+    console.log('Detected small model, distance:', distance);
+  } else if (maxDimension < 100) {
+    // 中等模型
+    distance = maxDimension * 2;
+    console.log('Detected medium model, distance:', distance);
+  } else {
+    // 大模型
+    distance = maxDimension * 1.5;
+    console.log('Detected large model, distance:', distance);
+  }
+  
+  // 智能相机位置计算
+  let cameraPosition = new THREE.Vector3();
+  
+  // 检查模型的主要方向
+  if (sizeVec.y < sizeVec.x * 0.1 && sizeVec.y < sizeVec.z * 0.1) {
+    // 扁平模型（如地图、地形）- 从上方俯视
+    cameraPosition.set(
+      modelCenter.x,
+      modelCenter.y + distance,
+      modelCenter.z + distance * 0.3
+    );
+    console.log('Flat model detected - using top-down view');
+  } else if (sizeVec.x > sizeVec.y && sizeVec.x > sizeVec.z) {
+    // 水平延伸模型 - 从侧面观看
+    cameraPosition.set(
+      modelCenter.x + distance,
+      modelCenter.y + distance * 0.5,
+      modelCenter.z
+    );
+    console.log('Horizontal model detected - using side view');
+  } else {
+    // 标准模型 - 斜角观看
+    cameraPosition.set(
+      modelCenter.x + distance * 0.7,
+      modelCenter.y + distance * 0.7,
+      modelCenter.z + distance * 0.7
+    );
+    console.log('Standard model detected - using diagonal view');
+  }
+  
+  console.log('Calculated camera position:', cameraPosition);
+  
+  // 设置相机位置和目标
+  camera.position.copy(cameraPosition);
+  camera.lookAt(modelCenter);
+  
+  // 更新控制器目标
+  controls.target.copy(modelCenter);
+  controls.update();
+  
+  // 动态调整控制器限制
+  controls.minDistance = distance * 0.1;
+  controls.maxDistance = distance * 10;
+  
+  console.log('Camera fitted - position:', camera.position, 'target:', controls.target);
+  console.log('Controls - minDistance:', controls.minDistance, 'maxDistance:', controls.maxDistance);
+}
+
 // 格式化角度显示
 const formatAngle = (val) => {
   return `${val}°`
@@ -944,13 +1182,36 @@ const createMarker = (position, imageUrl, uuid) => {
 
 // 清除所有标记
 const clearAllMarkers = (showMessage = true) => {
-  markers.value.forEach(marker => {
-    scene.remove(marker.sprite)
-  })
-  const hadMarkers = markers.value.length > 0
-  markers.value = []
+  console.log('Before clearing, scene children count:', scene.children.length);
+for (let i = markers.value.length - 1; i >= 0; i--) {
+    const marker = markers.value[i];
+    if (marker.sprite) {
+      console.log('Removing marker:', marker.id);
+      if (marker.sprite.parent) {
+        marker.sprite.parent.remove(marker.sprite);
+      }
+      if (marker.sprite.material) {
+        if (marker.sprite.material.map) {
+          marker.sprite.material.map.dispose();
+        }
+        marker.sprite.material.dispose();
+      }
+      if (marker.sprite.geometry) {
+        marker.sprite.geometry.dispose();
+      }
+      marker.sprite = null;
+      if (scene.getObjectById(marker.sprite && marker.sprite.id)) {
+        console.log('Sprite still in scene after remove:', marker.id);
+      }
+    }
+  }
+console.log('After clearing, scene children count:', scene.children.length);
+  const hadMarkers = markers.value.length > 0;
+  markers.value = [];
+  renderer.render(scene, camera);
+  renderer.renderLists.dispose();
   if (showMessage && hadMarkers) {
-    ElMessage.success('已清除所有标记点')
+    ElMessage.success('已清除所有标记点');
   }
 }
 
