@@ -1,7 +1,48 @@
 <template>
   <div class="glb-viewer">
-    <!-- 控制面板 -->
-    <div class="control-panel">
+    <!-- 浮动控制按钮 -->
+    <div class="floating-controls">
+      <el-button 
+        type="primary" 
+        circle 
+        @click="showControlPanel = true"
+        class="control-btn"
+        title="模型控制"
+      >
+        <el-icon><Setting /></el-icon>
+      </el-button>
+      <el-button 
+        v-if="modelLoaded"
+        type="success" 
+        circle 
+        @click="showStructurePanel = true"
+        class="structure-btn"
+        title="模型结构"
+      >
+        <el-icon><List /></el-icon>
+      </el-button>
+      <el-button 
+        v-if="modelLoaded && selectedNode"
+        type="info" 
+        circle 
+        @click="showInfoPanel = true"
+        class="info-btn"
+        title="节点信息"
+      >
+        <el-icon><Document /></el-icon>
+      </el-button>
+    </div>
+
+    <!-- 控制面板弹窗 -->
+    <el-dialog 
+      v-model="showControlPanel" 
+      title="模型控制" 
+      width="400px"
+      :modal="false"
+      draggable
+      class="control-dialog"
+    >
+      <div class="dialog-content">
       <el-card class="control-card">
         <template #header>
           <div class="card-header">
@@ -86,11 +127,11 @@
           <el-divider content-position="left">视角限制</el-divider>
           <div class="slider-group">
             <label>最小距离:</label>
-            <el-slider v-model="minDistance" :min="0.1" :max="10" :step="0.1" @change="updateCameraLimits" />
+            <el-slider v-model="minDistance" :min="0.01" :max="10" :step="0.01" @change="updateCameraLimits" />
           </div>
           <div class="slider-group">
             <label>最大距离:</label>
-            <el-slider v-model="maxDistance" :min="5" :max="50" :step="1" @change="updateCameraLimits" />
+            <el-slider v-model="maxDistance" :min="0.01" :max="10" :step="0.01" @change="updateCameraLimits" />
           </div>
           <div class="slider-group">
             <label>垂直角度限制:</label>
@@ -255,7 +296,8 @@
         </div>
 
       </el-card>
-    </div>
+      </div>
+    </el-dialog>
     
     <!-- 3D渲染区域 -->
     <div class="canvas-container">
@@ -271,8 +313,16 @@
       </div>
     </div>
     
-    <!-- 右侧模型结构查看面板 -->
-    <div class="model-structure-panel" v-if="modelLoaded">
+    <!-- 模型结构弹窗 -->
+    <el-dialog 
+      v-model="showStructurePanel" 
+      title="模型结构" 
+      width="450px"
+      :modal="false"
+      draggable
+      class="structure-dialog"
+    >
+      <div class="dialog-content">
       <el-card class="control-card">
         <template #header>
           <div class="card-header">
@@ -340,7 +390,7 @@
             <div class="hierarchy-tree">
               <div v-for="(node, index) in modelHierarchy" :key="index" 
                    v-show="shouldShowNode(node)"
-                   :class="['hierarchy-node', `level-${node.level}`, selectedNode && selectedNode.uuid === node.uuid ? 'selected' : '']"
+                   :class="['hierarchy-node', 'level-' + node.level, selectedNode && selectedNode.uuid === node.uuid ? 'selected' : '']"
                    @click="selectNode(node)">
                 <span class="node-indent" :style="{marginLeft: node.level * 16 + 'px'}"></span>
                 
@@ -406,7 +456,172 @@
           </div>
         </div>
       </el-card>
-    </div>
+      </div>
+    </el-dialog>
+    
+    <!-- 节点信息面板弹窗 -->
+    <el-dialog 
+      v-model="showInfoPanel" 
+      title="节点信息" 
+      width="400px"
+      :modal="false"
+      draggable
+      class="info-dialog"
+    >
+      <div class="dialog-content">
+        <el-card class="control-card">
+          <template #header>
+            <div class="card-header">
+              <span>{{ selectedNodeInfo.name || '节点信息' }}</span>
+              <el-tag v-if="selectedNodeInfo.type" type="info" size="small">{{ selectedNodeInfo.type }}</el-tag>
+            </div>
+          </template>
+          
+          <!-- 基本信息 -->
+          <div class="control-group">
+            <el-divider content-position="left">基本信息</el-divider>
+            <div class="node-basic-info">
+              <div class="info-item">
+                <span class="info-label">节点名称:</span>
+                <span class="info-value">{{ selectedNodeInfo.name || '未命名' }}</span>
+              </div>
+              <div class="info-item">
+                <span class="info-label">节点类型:</span>
+                <span class="info-value">{{ selectedNodeInfo.type || 'Unknown' }}</span>
+              </div>
+              <div class="info-item">
+                <span class="info-label">UUID:</span>
+                <span class="info-value uuid-text">{{ selectedNodeInfo.uuid || 'N/A' }}</span>
+              </div>
+            </div>
+          </div>
+          
+          <!-- 建筑信息 -->
+          <div class="control-group" v-if="selectedNodeInfo.buildingInfo">
+            <el-divider content-position="left">建筑信息</el-divider>
+            <div class="building-info">
+              <div class="info-item">
+                <span class="info-label">建筑类型:</span>
+                <span class="info-value">{{ selectedNodeInfo.buildingInfo.type }}</span>
+              </div>
+              <div class="info-item">
+                <span class="info-label">建筑面积:</span>
+                <span class="info-value">{{ selectedNodeInfo.buildingInfo.area }} m²</span>
+              </div>
+              <div class="info-item">
+                <span class="info-label">建筑高度:</span>
+                <span class="info-value">{{ selectedNodeInfo.buildingInfo.height }} m</span>
+              </div>
+              <div class="info-item">
+                <span class="info-label">建造年份:</span>
+                <span class="info-value">{{ selectedNodeInfo.buildingInfo.year }}</span>
+              </div>
+              <div class="info-item">
+                <span class="info-label">使用状态:</span>
+                <el-tag :type="selectedNodeInfo.buildingInfo.status === '正常' ? 'success' : 'warning'" size="small">
+                  {{ selectedNodeInfo.buildingInfo.status }}
+                </el-tag>
+              </div>
+            </div>
+          </div>
+          
+          <!-- 技术参数 -->
+          <div class="control-group" v-if="selectedNodeInfo.technicalInfo">
+            <el-divider content-position="left">技术参数</el-divider>
+            <div class="technical-info">
+              <div class="info-item">
+                <span class="info-label">材质:</span>
+                <span class="info-value">{{ selectedNodeInfo.technicalInfo.material }}</span>
+              </div>
+              <div class="info-item">
+                <span class="info-label">顶点数:</span>
+                <span class="info-value">{{ selectedNodeInfo.technicalInfo.vertices }}</span>
+              </div>
+              <div class="info-item">
+                <span class="info-label">面数:</span>
+                <span class="info-value">{{ selectedNodeInfo.technicalInfo.faces }}</span>
+              </div>
+              <div class="info-item">
+                <span class="info-label">纹理:</span>
+                <span class="info-value">{{ selectedNodeInfo.technicalInfo.texture || '无' }}</span>
+              </div>
+            </div>
+          </div>
+          
+          <!-- 位置信息 -->
+          <div class="control-group" v-if="selectedNodeInfo.position">
+            <el-divider content-position="left">位置信息</el-divider>
+            <div class="position-info">
+              <div class="info-item">
+                <span class="info-label">X坐标:</span>
+                <span class="info-value">{{ selectedNodeInfo.position.x.toFixed(3) }}</span>
+              </div>
+              <div class="info-item">
+                <span class="info-label">Y坐标:</span>
+                <span class="info-value">{{ selectedNodeInfo.position.y.toFixed(3) }}</span>
+              </div>
+              <div class="info-item">
+                <span class="info-label">Z坐标:</span>
+                <span class="info-value">{{ selectedNodeInfo.position.z.toFixed(3) }}</span>
+              </div>
+            </div>
+          </div>
+          
+          <!-- 视角控制 -->
+          <div class="control-group">
+            <el-divider content-position="left">视角控制</el-divider>
+            <div class="view-controls">
+              <!-- 快速视角按钮 -->
+              <div class="quick-view-buttons">
+                <el-button-group size="small">
+                  <el-button @click="setViewAngle('front')" type="info">前视图</el-button>
+                  <el-button @click="setViewAngle('back')" type="info">后视图</el-button>
+                  <el-button @click="setViewAngle('left')" type="info">左视图</el-button>
+                  <el-button @click="setViewAngle('right')" type="info">右视图</el-button>
+                </el-button-group>
+              </div>
+              <div class="quick-view-buttons" style="margin-top: 8px;">
+                <el-button-group size="small">
+                  <el-button @click="setViewAngle('top')" type="info">俯视图</el-button>
+                  <el-button @click="setViewAngle('bottom')" type="info">仰视图</el-button>
+                  <el-button @click="setViewAngle('iso')" type="warning">等轴视图</el-button>
+                  <el-button @click="resetCameraView" type="success">重置视角</el-button>
+                </el-button-group>
+              </div>
+              
+              <!-- 相机距离控制 -->
+              <div class="camera-distance-control" style="margin-top: 12px;">
+                <label>相机距离:</label>
+                <el-slider 
+                  v-model="cameraDistance" 
+                  :min="5" 
+                  :max="50" 
+                  :step="0.5"
+                  @input="updateCameraDistance"
+                  show-input
+                  input-size="small"
+                />
+              </div>
+            </div>
+          </div>
+          
+          <!-- 操作按钮 -->
+          <div class="control-group">
+            <el-divider content-position="left">操作</el-divider>
+            <div class="info-actions">
+              <el-button type="primary" size="small" @click="highlightSelectedNode">
+                <el-icon><View /></el-icon>
+                高亮节点
+              </el-button>
+              <el-button type="success" size="small" @click="focusOnSelectedNode">
+                <el-icon><Aim /></el-icon>
+                聚焦节点
+              </el-button>
+            </div>
+          </div>
+        </el-card>
+      </div>
+    </el-dialog>
     
     <!-- 隐藏的文件输入 -->
     <input 
@@ -447,7 +662,8 @@ import {
   Camera,
   Sunny,
   More,
-  Delete
+  Delete,
+  Setting
 } from '@element-plus/icons-vue'
 
 // 响应式数据
@@ -467,8 +683,8 @@ const ambientIntensity = ref(0.4)
 const directionalIntensity = ref(1)
 
 // 视角限制相关
-const minDistance = ref(1)
-const maxDistance = ref(20)
+const minDistance = ref(0.01)
+const maxDistance = ref(10)
 const maxPolarAngle = ref(120) // 垂直角度限制（度）
 const azimuthRange = ref(360) // 水平角度范围（度）
 
@@ -509,6 +725,7 @@ const modelStats = ref({
 })
 
 const selectedNode = ref(null)
+const currentNodeMarker = ref(null) // 当前节点的标记点
 
 // 模型操作控制
 const modelScale = ref(1)
@@ -518,14 +735,42 @@ const modelRotationZ = ref(0)
 const modelPositionX = ref(0)
 const modelPositionY = ref(0)
 const modelPositionZ = ref(0)
-const showBoundingBox = ref(false)
 const showAxesHelper = ref(false)
+
+// 弹窗控制
+const showControlPanel = ref(false)
+const showStructurePanel = ref(false)
+const showInfoPanel = ref(false)
+
+// 节点信息数据
+const selectedNodeInfo = ref({})
+
+// 相机距离控制
+const cameraDistance = ref(20)
+
+// 模拟建筑数据生成函数
+const generateBuildingInfo = (node) => {
+  const buildingTypes = ['住宅楼', '办公楼', '商业建筑', '工业厂房', '公共设施', '停车场', '绿化区域']
+  const materials = ['混凝土', '钢结构', '砖混结构', '木结构', '玻璃幕墙']
+  const statuses = ['正常', '维修中', '待改造']
+  
+  return {
+    type: buildingTypes[Math.floor(Math.random() * buildingTypes.length)],
+    area: Math.floor(Math.random() * 5000) + 100, // 100-5100 m²
+    height: Math.floor(Math.random() * 50) + 5, // 5-55 m
+    year: Math.floor(Math.random() * 30) + 1990, // 1990-2020
+    status: statuses[Math.floor(Math.random() * statuses.length)],
+    material: materials[Math.floor(Math.random() * materials.length)],
+    vertices: Math.floor(Math.random() * 10000) + 100,
+    faces: Math.floor(Math.random() * 8000) + 50,
+    texture: Math.random() > 0.3 ? '标准纹理' : null
+  }
+}
 
 // Three.js 对象
 let scene, camera, renderer, controls
 let ambientLight, directionalLight
 // let gridHelper = null // 已移除
-let boundingBoxHelper = null
 let axesHelper = null
 let currentModel = null
 let animationId = null
@@ -596,8 +841,8 @@ const initThreeJS = () => {
   controls.enableDamping = true
   controls.dampingFactor = 0.05
   controls.screenSpacePanning = false
-  controls.minDistance = 0.1
-  controls.maxDistance = 100000 // 支持大范围缩放
+  controls.minDistance = 0.01
+  controls.maxDistance = 10 // 支持大范围缩放
   controls.maxPolarAngle = Math.PI
   
   // 设置视角限制
@@ -792,29 +1037,7 @@ const loadGLBFromArrayBuffer = (arrayBuffer, fileName) => {
     
     scene.add(currentModel)
     
-    // 添加调试线框（仅对第一个有几何体的子对象）
-    let wireframeAdded = false
-    currentModel.traverse((child) => {
-      if (child.isMesh && child.geometry && !wireframeAdded) {
-        const wireframe = new THREE.WireframeGeometry(child.geometry)
-        const line = new THREE.LineSegments(wireframe, new THREE.LineBasicMaterial({
-          color: 0xff0000,
-          opacity: 0.5,
-          transparent: true,
-          depthTest: false
-        }))
-        
-        // 复制变换
-        line.position.copy(child.worldToLocal(child.localToWorld(new THREE.Vector3())))
-        line.scale.copy(currentModel.scale)
-        line.position.copy(currentModel.position)
-        
-        scene.add(line)
-        wireframeAdded = true
-        
-        console.log('Debug wireframe added at position:', line.position)
-      }
-    })
+    // 调试线框已移除
     
     fitCameraToModel()
     
@@ -1064,8 +1287,8 @@ function fitCameraToModel() {
   controls.update();
   
   // 动态调整控制器限制
-  controls.minDistance = distance * 0.1;
-  controls.maxDistance = distance * 10;
+  controls.minDistance = Math.max(0.01, distance * 0.01);
+  controls.maxDistance = Math.min(10, distance * 2);
   
   console.log('Camera fitted - position:', camera.position, 'target:', controls.target);
   console.log('Controls - minDistance:', controls.minDistance, 'maxDistance:', controls.maxDistance);
@@ -1078,8 +1301,8 @@ const formatAngle = (val) => {
 
 // 重置相机限制
 const resetCameraLimits = () => {
-  minDistance.value = 1
-  maxDistance.value = 20
+  minDistance.value = 0.01
+  maxDistance.value = 10
   maxPolarAngle.value = 120
   azimuthRange.value = 360
   updateCameraLimits()
@@ -1149,35 +1372,66 @@ const addMarkerToRoof = async () => {
 
 // 创建标记点
 const createMarker = (position, imageUrl, uuid) => {
-  // 创建纹理
-  const textureLoader = new THREE.TextureLoader()
-  const texture = textureLoader.load(imageUrl)
-  
-  // 创建材质
-  const material = new THREE.SpriteMaterial({ 
-    map: texture,
-    transparent: true,
-    alphaTest: 0.1
+  return new Promise((resolve, reject) => {
+    // 创建材质
+    const material = new THREE.SpriteMaterial({ 
+      transparent: true,
+      alphaTest: 0.1
+    })
+    
+    // 创建精灵
+    const sprite = new THREE.Sprite(material)
+    sprite.position.copy(position)
+    sprite.scale.set(0.5, 0.5, 1) // 调整标记大小
+    
+    // 保存标记信息
+    const marker = {
+      id: uuid,
+      sprite: sprite,
+      position: position.clone(),
+      originalPosition: position.clone(), // 保存原始位置用于偏移计算
+      imageUrl: imageUrl
+    }
+    
+    // 创建纹理
+    const textureLoader = new THREE.TextureLoader()
+    const texture = textureLoader.load(
+      imageUrl,
+      // onLoad callback
+      () => {
+        console.log('Marker texture loaded successfully for:', uuid)
+        // 设置纹理到材质
+        material.map = texture
+        material.needsUpdate = true
+        
+        // 添加到场景
+        scene.add(sprite)
+        
+        // 只有在纹理加载成功后才添加到数组
+        markers.value.push(marker)
+        
+        console.log('Marker added to scene and array:', uuid)
+        console.log('Current markers count:', markers.value.length)
+        
+        // 纹理加载完成后强制渲染
+        if (renderer) {
+          renderer.render(scene, camera)
+        }
+        resolve(marker)
+      },
+      // onProgress callback
+      undefined,
+      // onError callback
+      (error) => {
+        console.error('Failed to load marker texture:', error)
+        // 清理失败的精灵对象
+        if (sprite.material) {
+          sprite.material.dispose()
+        }
+        reject(error)
+      }
+    )
   })
-  
-  // 创建精灵
-  const sprite = new THREE.Sprite(material)
-  sprite.position.copy(position)
-  sprite.scale.set(0.5, 0.5, 1) // 调整标记大小
-  
-  // 添加到场景
-  scene.add(sprite)
-  
-  // 保存标记信息
-  const marker = {
-    id: uuid,
-    sprite: sprite,
-    position: position.clone(),
-    originalPosition: position.clone(), // 保存原始位置用于偏移计算
-    imageUrl: imageUrl
-  }
-  
-  markers.value.push(marker)
 }
 
 // 清除所有标记
@@ -1485,10 +1739,7 @@ const updateModelTransform = () => {
   currentModel.position.y = modelPositionY.value
   currentModel.position.z = modelPositionZ.value
   
-  // 更新边界框
-  if (showBoundingBox.value && boundingBoxHelper) {
-    updateBoundingBox()
-  }
+  // 边界框更新已移除
 }
 
 // 重置模型变换
@@ -1532,41 +1783,7 @@ const fitModelToView = () => {
   centerModel()
 }
 
-// 切换边界框显示
-const toggleBoundingBox = () => {
-  showBoundingBox.value = !showBoundingBox.value
-  
-  if (showBoundingBox.value) {
-    createBoundingBox()
-  } else {
-    removeBoundingBox()
-  }
-}
-
-// 创建边界框
-const createBoundingBox = () => {
-  if (!currentModel || boundingBoxHelper) return
-  
-  const box = new THREE.Box3().setFromObject(currentModel)
-  boundingBoxHelper = new THREE.Box3Helper(box, 0xff0000)
-  scene.add(boundingBoxHelper)
-}
-
-// 移除边界框
-const removeBoundingBox = () => {
-  if (boundingBoxHelper) {
-    scene.remove(boundingBoxHelper)
-    boundingBoxHelper = null
-  }
-}
-
-// 更新边界框
-const updateBoundingBox = () => {
-  if (!showBoundingBox.value || !currentModel) return
-  
-  removeBoundingBox()
-  createBoundingBox()
-}
+// 边界框功能已完全移除
 
 // 切换坐标轴显示
 const toggleAxesHelper = () => {
@@ -1797,12 +2014,44 @@ const refreshModelStructure = () => {
 // 选中节点
 const selectNode = (node) => {
   selectedNode.value = node
+  
+  // 生成节点信息
+  const buildingInfo = generateBuildingInfo(node)
+  const targetObject = findObjectByUuid(currentModel, node.uuid)
+  
+  selectedNodeInfo.value = {
+    name: node.name || '未命名节点',
+    type: node.type,
+    uuid: node.uuid,
+    buildingInfo: {
+      type: buildingInfo.type,
+      area: buildingInfo.area,
+      height: buildingInfo.height,
+      year: buildingInfo.year,
+      status: buildingInfo.status
+    },
+    technicalInfo: {
+      material: buildingInfo.material,
+      vertices: buildingInfo.vertices,
+      faces: buildingInfo.faces,
+      texture: buildingInfo.texture
+    },
+    position: targetObject ? {
+      x: targetObject.position.x,
+      y: targetObject.position.y,
+      z: targetObject.position.z
+    } : { x: 0, y: 0, z: 0 }
+  }
+  
+  // 自动打开信息面板
+  showInfoPanel.value = true
+  
   highlightSelectedNode()
 }
 
 // 高亮选中节点
 let highlightedObject = null
-const highlightSelectedNode = () => {
+const highlightSelectedNode = async () => {
   if (!selectedNode.value || !currentModel) {
     if (!selectedNode.value) {
       ElMessage.warning('请先选择一个节点')
@@ -1813,13 +2062,71 @@ const highlightSelectedNode = () => {
   // 清除之前的高亮
   clearHighlight()
   
+  // 清除所有现有的标记点 - 更彻底的清理方式
+  console.log('Before clearing markers, scene children:', scene.children.length)
+  console.log('Markers array length:', markers.value.length)
+  
+  // 方法1：从markers数组中清理
+  markers.value.forEach(marker => {
+    if (marker.sprite) {
+      console.log('Removing marker from array:', marker.id)
+      scene.remove(marker.sprite)
+      // 释放材质资源
+      if (marker.sprite.material) {
+        if (marker.sprite.material.map) {
+          marker.sprite.material.map.dispose()
+        }
+        marker.sprite.material.dispose()
+      }
+    }
+  })
+  
+  // 方法2：直接从场景中查找并移除所有精灵对象
+  const spritesToRemove = []
+  scene.traverse((child) => {
+    if (child instanceof THREE.Sprite) {
+      spritesToRemove.push(child)
+    }
+  })
+  
+  spritesToRemove.forEach(sprite => {
+    console.log('Removing sprite from scene:', sprite.uuid)
+    scene.remove(sprite)
+    // 释放材质资源
+    if (sprite.material) {
+      if (sprite.material.map) {
+        sprite.material.map.dispose()
+      }
+      sprite.material.dispose()
+    }
+  })
+  
+  // 清空标记点数组
+  markers.value = []
+  currentNodeMarker.value = null
+  
+  console.log('After clearing markers, scene children:', scene.children.length)
+  console.log('Removed sprites count:', spritesToRemove.length)
+  
   // 根据uuid找到对应的3D对象
   const targetObject = findObjectByUuid(currentModel, selectedNode.value.uuid)
   
   if (targetObject) {
     // 应用高亮效果
     applyHighlight(targetObject)
-    ElMessage.success(`已高亮节点: ${selectedNode.value.name || '未命名'}`)
+    
+    // 移动镜头到节点附近
+    focusCameraOnObject(targetObject)
+    
+    // 等待标记点创建完成后再渲染
+    await addMarkerToSelectedNode(targetObject)
+    
+    // 强制刷新渲染器以确保新标记点显示
+    if (renderer) {
+      renderer.render(scene, camera)
+    }
+    
+    ElMessage.success(`已高亮节点并添加标记: ${selectedNode.value.name || '未命名'}`)
   } else {
     ElMessage.error('未找到对应的3D对象')
   }
@@ -1852,10 +2159,11 @@ const applyHighlight = (object) => {
     // 创建高亮材质
     const highlightMaterial = object.material.clone()
     if (highlightMaterial.emissive) {
-      highlightMaterial.emissive.setHex(0x444444)
+      highlightMaterial.emissive.setHex(0xff0000)
     }
+    // 设置基础颜色为红色以确保高亮效果
     if (highlightMaterial.color) {
-      highlightMaterial.color.multiplyScalar(1.5)
+      highlightMaterial.color.setHex(0xff0000)
     }
     
     object.material = highlightMaterial
@@ -1901,6 +2209,158 @@ const restoreOriginalMaterial = (object) => {
   })
 }
 
+// 将镜头聚焦到指定对象
+const focusCameraOnObject = (object) => {
+  if (!object || !camera || !controls) return
+  
+  // 计算对象的边界框
+  const box = new THREE.Box3().setFromObject(object)
+  const center = box.getCenter(new THREE.Vector3())
+  const size = box.getSize(new THREE.Vector3())
+  
+  // 计算合适的距离
+  const maxDim = Math.max(size.x, size.y, size.z)
+  const distance = maxDim * 2.5 // 调整这个倍数来控制距离
+  
+  // 获取当前相机方向
+  const direction = new THREE.Vector3()
+  camera.getWorldDirection(direction)
+  
+  // 计算新的相机位置
+  const newPosition = center.clone().sub(direction.multiplyScalar(distance))
+  
+  // 平滑移动相机
+  const startPosition = camera.position.clone()
+  const startTarget = controls.target.clone()
+  
+  let progress = 0
+  const duration = 1000 // 动画持续时间（毫秒）
+  const startTime = Date.now()
+  
+  const animateCamera = () => {
+    const elapsed = Date.now() - startTime
+    progress = Math.min(elapsed / duration, 1)
+    
+    // 使用缓动函数
+    const easeProgress = 1 - Math.pow(1 - progress, 3)
+    
+    // 插值相机位置
+    camera.position.lerpVectors(startPosition, newPosition, easeProgress)
+    
+    // 插值控制器目标
+    controls.target.lerpVectors(startTarget, center, easeProgress)
+    
+    controls.update()
+    
+    if (progress < 1) {
+      requestAnimationFrame(animateCamera)
+    }
+  }
+  
+  animateCamera()
+}
+
+// 为选中的节点添加标记点
+const addMarkerToSelectedNode = async (targetObject) => {
+  if (!targetObject) return
+  
+  // 计算对象的边界框和中心点
+  const box = new THREE.Box3().setFromObject(targetObject)
+  const center = box.getCenter(new THREE.Vector3())
+  const size = box.getSize(new THREE.Vector3())
+  
+  // 计算标记点位置：节点顶端稍微上方
+  const markerPosition = center.clone()
+  markerPosition.y = box.max.y + Math.max(size.y * 0.1, 0.1) // 在顶端上方，至少0.1单位
+  
+  // 根据节点大小计算标记点大小
+  const nodeSize = Math.max(size.x, size.y, size.z)
+  const adaptiveScale = Math.min(Math.max(nodeSize * 0.3, 0.2), 2.0) // 限制在0.2-2.0之间
+  
+  // 创建显示节点名称的标记图片
+  const canvas = document.createElement('canvas')
+  const ctx = canvas.getContext('2d')
+  canvas.width = 240
+  canvas.height = 110
+  
+  // 获取节点名称
+  const nodeName = selectedNode.value?.name || targetObject.name || '未命名节点'
+  
+  // 设置高质量渲染
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
+  
+  // 设置字体 - 使用更大更粗的字体提高可读性
+  ctx.font = 'bold 24px "Microsoft YaHei", "PingFang SC", Arial, sans-serif'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  
+  // 绘制外层阴影
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.4)'
+  ctx.roundRect(12, 22, 216, 56, 14)
+  ctx.fill()
+  
+  // 绘制主背景 - 使用更高对比度的渐变效果
+  const gradient = ctx.createLinearGradient(0, 20, 0, 76)
+  gradient.addColorStop(0, 'rgba(30, 41, 59, 0.98)')
+  gradient.addColorStop(1, 'rgba(15, 23, 42, 0.98)')
+  ctx.fillStyle = gradient
+  ctx.roundRect(10, 20, 220, 56, 14)
+  ctx.fill()
+  
+  // 绘制边框 - 使用更亮的蓝色高亮
+  ctx.strokeStyle = '#3b82f6'
+  ctx.lineWidth = 3
+  ctx.roundRect(10, 20, 220, 56, 14)
+  ctx.stroke()
+  
+  // 绘制文字外轮廓 - 增强对比度
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.9)'
+  ctx.lineWidth = 4
+  ctx.strokeText(nodeName, 120, 48)
+  
+  // 绘制文字阴影 - 更深的阴影
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.9)'
+  ctx.fillText(nodeName, 122, 50)
+  
+  // 绘制主文字 - 使用更亮的白色
+  ctx.fillStyle = '#ffffff'
+  ctx.fillText(nodeName, 120, 48)
+  
+  // 绘制指示箭头 - 使用更鲜艳的颜色
+  const arrowGradient = ctx.createLinearGradient(0, 76, 0, 95)
+  arrowGradient.addColorStop(0, '#f56565')
+  arrowGradient.addColorStop(1, '#e53e3e')
+  ctx.fillStyle = arrowGradient
+  ctx.beginPath()
+  ctx.moveTo(120, 76)
+  ctx.lineTo(108, 95)
+  ctx.lineTo(132, 95)
+  ctx.closePath()
+  ctx.fill()
+  
+  // 箭头边框
+  ctx.strokeStyle = '#c53030'
+  ctx.lineWidth = 2
+  ctx.stroke()
+  
+  const imageUrl = canvas.toDataURL('image/png')
+  const uuid = 'node-marker-' + selectedNode.value?.uuid || Date.now()
+  
+  // 创建标记点
+  const marker = await createMarker(markerPosition, imageUrl, uuid)
+  
+  // 应用自适应大小
+  marker.sprite.scale.set(
+    adaptiveScale,
+    adaptiveScale,
+    1
+  )
+  
+  // 保存当前节点标记的引用
+  currentNodeMarker.value = marker
+}
+
 // 聚焦到选中节点
 const focusOnSelectedNode = () => {
   if (!selectedNode.value) {
@@ -1908,6 +2368,142 @@ const focusOnSelectedNode = () => {
     return
   }
   ElMessage.info(`聚焦到节点: ${selectedNode.value.name || '未命名'}`)
+}
+
+// 设置视角
+const setViewAngle = (angle) => {
+  if (!camera || !currentModel) {
+    ElMessage.warning('相机或模型未初始化')
+    return
+  }
+  
+  // 获取模型边界框
+  const box = new THREE.Box3().setFromObject(currentModel)
+  const center = box.getCenter(new THREE.Vector3())
+  const size = box.getSize(new THREE.Vector3())
+  const maxDim = Math.max(size.x, size.y, size.z)
+  const distance = cameraDistance.value
+  
+  let position = new THREE.Vector3()
+  
+  switch (angle) {
+    case 'front':
+      position.set(center.x, center.y, center.z + distance)
+      break
+    case 'back':
+      position.set(center.x, center.y, center.z - distance)
+      break
+    case 'left':
+      position.set(center.x - distance, center.y, center.z)
+      break
+    case 'right':
+      position.set(center.x + distance, center.y, center.z)
+      break
+    case 'top':
+      position.set(center.x, center.y + distance, center.z)
+      break
+    case 'bottom':
+      position.set(center.x, center.y - distance, center.z)
+      break
+    case 'iso':
+      position.set(center.x + distance * 0.7, center.y + distance * 0.7, center.z + distance * 0.7)
+      break
+    default:
+      return
+  }
+  
+  // 平滑移动相机
+  animateCamera(position, center)
+  ElMessage.success(`已切换到${getViewAngleName(angle)}`)
+}
+
+// 获取视角名称
+const getViewAngleName = (angle) => {
+  const names = {
+    'front': '前视图',
+    'back': '后视图', 
+    'left': '左视图',
+    'right': '右视图',
+    'top': '俯视图',
+    'bottom': '仰视图',
+    'iso': '等轴视图'
+  }
+  return names[angle] || '未知视图'
+}
+
+// 更新相机距离
+const updateCameraDistance = (distance) => {
+  if (!camera || !currentModel) return
+  
+  const box = new THREE.Box3().setFromObject(currentModel)
+  const center = box.getCenter(new THREE.Vector3())
+  
+  // 保持当前视角方向，只调整距离
+  const direction = camera.position.clone().sub(center).normalize()
+  const newPosition = center.clone().add(direction.multiplyScalar(distance))
+  
+  animateCamera(newPosition, center)
+}
+
+// 重置相机视角
+const resetCameraView = () => {
+  if (!camera || !currentModel) {
+    ElMessage.warning('相机或模型未初始化')
+    return
+  }
+  
+  // 重置到初始视角
+  const box = new THREE.Box3().setFromObject(currentModel)
+  const center = box.getCenter(new THREE.Vector3())
+  const size = box.getSize(new THREE.Vector3())
+  const maxDim = Math.max(size.x, size.y, size.z)
+  
+  const distance = maxDim * 2
+  cameraDistance.value = distance
+  
+  const position = new THREE.Vector3(
+    center.x + distance * 0.7,
+    center.y + distance * 0.7, 
+    center.z + distance * 0.7
+  )
+  
+  animateCamera(position, center)
+  ElMessage.success('视角已重置')
+}
+
+// 相机动画
+const animateCamera = (targetPosition, targetLookAt) => {
+  if (!camera) return
+  
+  const startPosition = camera.position.clone()
+  const startLookAt = new THREE.Vector3()
+  camera.getWorldDirection(startLookAt)
+  startLookAt.multiplyScalar(-1).add(camera.position)
+  
+  let progress = 0
+  const duration = 1000 // 1秒动画
+  const startTime = Date.now()
+  
+  const animate = () => {
+    const elapsed = Date.now() - startTime
+    progress = Math.min(elapsed / duration, 1)
+    
+    // 使用缓动函数
+    const eased = 1 - Math.pow(1 - progress, 3)
+    
+    // 插值位置
+    camera.position.lerpVectors(startPosition, targetPosition, eased)
+    
+    // 插值朝向
+    const currentLookAt = new THREE.Vector3().lerpVectors(startLookAt, targetLookAt, eased)
+    camera.lookAt(currentLookAt)
+    
+    if (progress < 1) {
+      requestAnimationFrame(animate)
+    }
+  }
+  
+  animate()
 }
 
 // 导出结构信息
@@ -2033,26 +2629,54 @@ onUnmounted(() => {
 
 <style scoped>
 .glb-viewer {
-  display: flex;
+  position: relative;
   height: 100%;
   background: #f5f5f5;
 }
 
-.control-panel {
-  width: 280px;
-  padding: 20px;
-  background: white;
-  box-shadow: 2px 0 8px rgba(0, 0, 0, 0.1);
-  overflow-y: auto;
+/* 浮动控制按钮 */
+.floating-controls {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
-.model-structure-panel {
-  width: 320px;
-  padding: 20px;
-  background: white;
-  box-shadow: -2px 0 8px rgba(0, 0, 0, 0.1);
+.control-btn,
+.structure-btn {
+  width: 50px;
+  height: 50px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  backdrop-filter: blur(10px);
+  transition: all 0.3s ease;
+}
+
+.control-btn:hover,
+.structure-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+}
+
+/* 弹窗样式 */
+.control-dialog .el-dialog,
+.structure-dialog .el-dialog {
+  border-radius: 12px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.1);
+}
+
+.dialog-content {
+  max-height: 70vh;
   overflow-y: auto;
-  border-left: 1px solid #e4e7ed;
+  padding: 0;
+}
+
+.dialog-content .control-card {
+  margin: 0;
+  border: none;
+  box-shadow: none;
 }
 
 .control-card {
@@ -2099,7 +2723,8 @@ onUnmounted(() => {
 }
 
 .canvas-container {
-  flex: 1;
+  width: 100%;
+  height: 100%;
   position: relative;
   overflow: hidden;
 }
@@ -2156,28 +2781,21 @@ onUnmounted(() => {
   font-size: 12px;
 }
 
-@media (max-width: 1200px) {
-  .glb-viewer {
-    flex-direction: column;
+@media (max-width: 768px) {
+  .floating-controls {
+    top: 10px;
+    left: 10px;
   }
   
-  .control-panel,
-  .model-structure-panel {
-    width: 100%;
-    height: auto;
-    max-height: 300px;
-    display: flex;
-    overflow-x: auto;
+  .control-btn,
+  .structure-btn {
+    width: 45px;
+    height: 45px;
   }
   
-  .control-panel .control-card,
-  .model-structure-panel .control-card {
-    min-width: 300px;
-    margin-right: 20px;
-  }
-  
-  .canvas-container {
-    height: calc(100vh - 360px);
+  .control-dialog,
+  .structure-dialog {
+    width: 95% !important;
   }
 }
 
@@ -2346,16 +2964,8 @@ onUnmounted(() => {
   min-width: 80px;
 }
 
-@media (max-width: 768px) {
-  .control-panel,
-  .model-structure-panel {
-    padding: 10px;
-  }
-  
-  .model-structure-panel {
-    width: 300px;
-  }
-  
+/* 移动端优化 */
+@media (max-width: 480px) {
   .slider-group {
     margin-bottom: 20px;
   }
@@ -2386,7 +2996,8 @@ onUnmounted(() => {
   }
   
   .node-actions .el-button {
-  width: 100%;
+    width: 100%;
+  }
 }
 
 /* 标记点预览样式 */
@@ -2582,5 +3193,165 @@ onUnmounted(() => {
     min-width: auto;
   }
 }
+
+/* 信息面板样式 */
+.info-panel {
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.info-section {
+  margin-bottom: 20px;
+  padding: 16px;
+  background: #f8f9fa;
+  border-radius: 8px;
+  border-left: 4px solid #409eff;
+}
+
+.info-section:last-child {
+  margin-bottom: 0;
+}
+
+.info-section h4 {
+  margin: 0 0 12px 0;
+  color: #303133;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.info-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid #ebeef5;
+}
+
+.info-item:last-child {
+  margin-bottom: 0;
+  border-bottom: none;
+}
+
+.info-label {
+  color: #606266;
+  font-weight: 500;
+  min-width: 80px;
+}
+
+.info-value {
+  color: #303133;
+  font-family: monospace;
+  text-align: right;
+  word-break: break-all;
+}
+
+.info-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #ebeef5;
+}
+
+.info-actions .el-button {
+  flex: 1;
+}
+
+/* 视角控制样式 */
+.view-controls {
+  padding: 8px 0;
+}
+
+.quick-view-buttons {
+  display: flex;
+  justify-content: center;
+}
+
+.quick-view-buttons .el-button-group {
+  width: 100%;
+}
+
+.quick-view-buttons .el-button {
+  flex: 1;
+  font-size: 12px;
+  padding: 6px 4px;
+}
+
+.camera-distance-control {
+  padding: 8px 0;
+}
+
+.camera-distance-control label {
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 500;
+  color: #606266;
+  font-size: 14px;
+}
+
+.camera-distance-control .el-slider {
+  margin: 0 8px;
+}
+
+/* 信息面板定位 */
+.info-dialog {
+  position: fixed !important;
+  top: 20px !important;
+  right: 20px !important;
+  left: auto !important;
+  margin: 0 !important;
+  transform: none !important;
+}
+
+.info-dialog .el-dialog {
+  margin: 0 !important;
+  position: relative;
+}
+
+.info-dialog .el-dialog__header {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  border-radius: 8px 8px 0 0;
+}
+
+.info-dialog .el-dialog__title {
+  color: white;
+  font-weight: 600;
+}
+
+.info-dialog .el-dialog__headerbtn .el-dialog__close {
+  color: white;
+}
+
+.info-dialog .el-dialog__headerbtn .el-dialog__close:hover {
+  color: #f0f0f0;
+}
+
+/* 响应式调整 */
+@media (max-width: 480px) {
+  .quick-view-buttons .el-button {
+    font-size: 11px;
+    padding: 4px 2px;
+  }
+  
+  .info-dialog {
+    width: 95% !important;
+    top: 10px !important;
+    right: 10px !important;
+    left: 10px !important;
+  }
+}
+
+@media (max-width: 768px) {
+  .info-dialog {
+    width: 350px !important;
+  }
+}
+
+@media (min-width: 1200px) {
+  .info-dialog {
+    width: 450px !important;
+  }
 }
 </style>
